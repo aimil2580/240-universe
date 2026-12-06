@@ -72,6 +72,161 @@ int primes_g[160] = {
     883, 887, 907, 911, 919, 929, 937, 941, 947, 953};
 
 // Helper functions go here
+static int galaxyPtr;
+void SL_Remove(galaxy_t* galaxy , int sid) {
+  if (galaxy ==NULL || galaxy->ssentinel ==NULL || galaxy->solars == galaxy->ssentinel) return;
+  solar_t * toBeRemoved = galaxy->solars;
+  solar_t * prevOfDeleted=NULL;
+
+  while (toBeRemoved != galaxy->ssentinel && toBeRemoved->sid !=sid) {
+    prevOfDeleted =toBeRemoved;
+    toBeRemoved = toBeRemoved ->next;
+  }
+  //ama de to vrei
+  if (toBeRemoved==galaxy->ssentinel) return;
+
+  //an pao na vgalo to ena poy uparxei
+  if (toBeRemoved == galaxy->solars) {
+    galaxy->solars=toBeRemoved->next;
+
+    toBeRemoved->sid =-1;
+
+  }else {
+    // an otidhpote allo
+    prevOfDeleted->next= toBeRemoved->next;
+    toBeRemoved->next=NULL;
+  }
+
+  if (galaxy->ssentinel->next == toBeRemoved){
+    galaxy->ssentinel->next = prevOfDeleted;
+    free(toBeRemoved->psentinel);
+  }
+  free(toBeRemoved);
+}
+solar_t* SL_Search(galaxy_t* galaxy, int sid) {
+  if (galaxy ==NULL || galaxy->ssentinel ==NULL || galaxy->solars ==NULL) return NULL;
+  solar_t* toBeFound = galaxy->solars;
+  while (toBeFound!= NULL && toBeFound != galaxy->ssentinel && toBeFound->sid !=sid) {
+    toBeFound=toBeFound->next;
+  }
+  if (toBeFound!= NULL && toBeFound == galaxy->ssentinel) return NULL;
+  return toBeFound;
+}
+void SL_Insert(galaxy_t* galaxy,int sid) {
+  if (galaxy ==NULL || galaxy->ssentinel ==NULL) return;
+  solar_t * newStar = (solar_t *) malloc(sizeof(solar_t));
+  newStar->sid=sid;
+
+  planet_t* psent = (planet_t*) malloc(sizeof(planet_t));
+  psent->distance=-1;
+  psent->lc=NULL;
+  psent->rc=NULL;
+  psent->parent=NULL;
+  psent->pid=-1;
+
+  newStar->planets = psent;
+  newStar->psentinel=psent;
+
+  if (galaxy->ssentinel->next ==NULL) {
+    newStar->next = galaxy->ssentinel;
+    galaxy->solars= newStar;
+    galaxy->ssentinel->next= newStar;
+  }else {
+    newStar->next = galaxy->ssentinel;
+    galaxy->ssentinel->next->next= newStar;
+
+    galaxy->ssentinel->next = newStar;
+  }
+}
+
+planet_t* PlanetInsert(solar_t* head ,planet_t* toAdd) {
+  if (toAdd==NULL || head == NULL) return NULL;
+
+  planet_t* planetsHead = head->planets;
+  planet_t* psent =  head->psentinel;
+
+
+  if (planetsHead == psent) {
+    //tree was empty
+    toAdd->lc=psent;
+    toAdd->rc=psent;
+    toAdd->parent=psent;
+    return toAdd;
+  }
+
+  //try to move ptr to correct place
+  planet_t* par=NULL;
+  while (planetsHead!=psent) {
+    if (planetsHead->distance > toAdd->distance ) {
+    par = planetsHead;
+    planetsHead=planetsHead->lc;
+    } else {
+      par=planetsHead;
+      planetsHead=planetsHead->rc;
+    }
+  }
+  //makes sure the planetHead follows the correct path for the toadd , reached the end and keeps the parent.
+  // the parent will have the toadd as child
+  if (par->distance > toAdd->distance)
+    par->lc = toAdd;
+  else
+    par->rc = toAdd;
+
+  toAdd->parent =par;
+  toAdd->lc = toAdd->rc = psent;
+
+  return head->planets;
+};
+
+
+void PlanetPrint(planet_t* head) {
+  if (head==NULL) return;
+  PlanetPrint(head->lc);
+  printf(""); //visit?
+  PlanetPrint(head->rc);
+};
+
+planet_t* PlanetFind(planet_t* head,planet_t* psent, int pid) {
+  if (head == psent) return NULL;
+  if (head->pid == pid) return head;
+  planet_t* isLeft = PlanetFind(head->lc,psent,pid);
+  planet_t* isRight =PlanetFind(head->rc,psent,pid);
+  if (isLeft!=NULL) return isLeft;
+  if (isRight!=NULL) return isRight;
+  return NULL;
+};
+
+planet_t* PlanetRemove(solar_t* head,planet_t* toBeRemoved) {
+  planet_t* planetHead = head->planets;
+  planet_t* psent = head->psentinel;
+
+  planet_t* succ = toBeRemoved;
+  if (toBeRemoved->lc != head->psentinel && toBeRemoved->rc!= head->psentinel) {
+    planet_t* succ = toBeRemoved->rc;
+    while (succ->lc != psent) succ=succ->lc;
+    toBeRemoved->pid=succ->pid;
+    toBeRemoved->distance = succ->distance;
+  }
+
+  planet_t* child = succ->rc;
+
+  if (child != psent) {
+    child->parent = succ->parent;
+  }
+
+  if (succ->parent == psent) {
+    head->planets = child;
+  } else if (succ == succ->parent->lc) {
+    succ->parent->lc = child;
+  } else {
+    succ->parent->rc = child;
+  }
+
+  free(succ);
+  return planetHead;
+};
+
+
 
 void EventBigBang(void);
 void EventGalaxyCreation(int gid);
@@ -91,14 +246,57 @@ void EventBinaryStarCreation(int sid1, int distance, int sid2, int sid3);
 void EventBigBang(void) {
   DebugPrint("B\n");
   // TODO: Student Implementation
+  for (int i=0; i<GALAXIES_CAP_N; i++) {
+    Galaxies[i].gid = INT_MAX;
+    Galaxies[i].solars = NULL;
+    Galaxies[i].ssentinel =NULL;
+    Galaxies[i].orphans = NULL;
+  }
+
+  galaxyPtr=0;
+  printf("Β DONE\n");
 }
 void EventGalaxyCreation(int gid) {
   DebugPrint("G %d\n", gid);
   // TODO: Student Implementation
+  if (galaxyPtr >=GALAXIES_CAP_N) return;
+  Galaxies[galaxyPtr].gid = gid;
+  solar_t* sentinel = (solar_t*) malloc(sizeof(solar_t));
+  sentinel->planets =NULL;
+  sentinel->sid = -1;
+  sentinel->next = NULL;
+  Galaxies[galaxyPtr].ssentinel = sentinel;
+  Galaxies[galaxyPtr].solars=sentinel;
+  Galaxies[galaxyPtr].orphans = NULL;
+  galaxyPtr++;
+
+  printf("G %d\n",gid);
+  printf("Galaxies = ");
+  int i=0;
+  for (;i<galaxyPtr-1;i++) printf("%d,",Galaxies[i].gid);
+  printf("%d",Galaxies[i].gid);
+  printf("\nDONE\n");
 }
 void EventStarBirth(int sid, int gid) {
   DebugPrint("S %d %d\n", sid, gid);
   // TODO: Student Implementation
+   int p=0;
+  while (p<galaxyPtr && Galaxies[p].gid != gid) p++;
+  if (p==galaxyPtr) return;
+
+  // to move p to the right spot In Galaxies Table;
+  SL_Insert(&Galaxies[p],sid);
+
+  printf("S %d %d \n Solars = ",sid,gid);
+  for (solar_t* i=Galaxies[p].solars;i->sid!=-1;i=i->next ) {
+    printf("%d",i->sid);
+    if (i->next->sid!=-1) {
+      printf(",");
+    } else {
+      printf("\n");
+    }
+  }
+  printf("DONE\n");
 }
 void EventPlanetCreation(int pid, int distance, int sid) {
   DebugPrint("P %d %d %d\n", pid, distance, sid);
