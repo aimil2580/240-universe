@@ -181,19 +181,18 @@ planet_t* PlanetInsert(solar_t* head ,planet_t* toAdd) {
 
 void PlanetPrint(planet_t* head) {
   if (head==NULL) return;
+  if (head->pid == -1) return;
   PlanetPrint(head->lc);
-  printf(""); //visit?
+  printf("%d : %d\n",head->pid,head->distance); //visit?
   PlanetPrint(head->rc);
 };
 
 planet_t* PlanetFind(planet_t* head,planet_t* psent, int pid) {
-  if (head == psent) return NULL;
+  if (head == psent || head == NULL) return NULL;
   if (head->pid == pid) return head;
   planet_t* isLeft = PlanetFind(head->lc,psent,pid);
-  planet_t* isRight =PlanetFind(head->rc,psent,pid);
   if (isLeft!=NULL) return isLeft;
-  if (isRight!=NULL) return isRight;
-  return NULL;
+  return PlanetFind(head->rc,psent,pid);
 };
 
 planet_t* PlanetRemove(solar_t* head,planet_t* toBeRemoved) {
@@ -301,6 +300,25 @@ void EventStarBirth(int sid, int gid) {
 void EventPlanetCreation(int pid, int distance, int sid) {
   DebugPrint("P %d %d %d\n", pid, distance, sid);
   // TODO: Student Implementation
+  solar_t* solarForNewPlanet=NULL;
+  for (int i=0;i<galaxyPtr;i++) {
+    solarForNewPlanet = SL_Search(&Galaxies[i],sid);
+    if (solarForNewPlanet!=NULL) break;
+  }
+  // ama de to vrei
+  if (solarForNewPlanet ==NULL) return;
+
+  planet_t* toBeAdded =  (planet_t*) malloc(sizeof(planet_t));
+  toBeAdded->pid=pid;
+  toBeAdded->distance=distance;
+  toBeAdded->lc = toBeAdded->rc =toBeAdded->parent =NULL;
+  solarForNewPlanet->planets = PlanetInsert(solarForNewPlanet,toBeAdded);
+
+  printf("P %d %d %d\n",pid,distance,sid);
+
+  PlanetPrint(solarForNewPlanet->planets);
+
+  printf("DONE\n");
 }
 void EventStarDeath(int sid, int distance) {
   DebugPrint("D %d %d\n", sid, distance);
@@ -313,6 +331,28 @@ void EventPlanetOrphanCrash(int oid, int pid) {
 void EventLookupPlanet(int pid) {
   DebugPrint("L %d\n", pid);
   // TODO: Student Implementation
+  int gid=0,sid=0;
+
+  planet_t* plantToFind = NULL;
+  for (int i=0;i<galaxyPtr;i++) {
+    solar_t* solarSearched= Galaxies[i].solars;
+    solar_t* currSolSent =  Galaxies[i].ssentinel;
+    while (solarSearched != currSolSent && plantToFind==NULL) {
+      plantToFind = PlanetFind(solarSearched->planets,solarSearched->psentinel,pid);
+      if (plantToFind!=NULL) {
+        gid=Galaxies[i].gid;
+        sid=solarSearched->sid;
+      }
+      solarSearched=solarSearched->next;
+    }
+  }
+
+  if (plantToFind == NULL) return;
+
+  printf("L %d\n",pid);
+  printf("%d : %d : %d\n",gid,sid,plantToFind->distance);
+  printf("DONE\n");
+
 }
 void EventLookupOrphanPlanet(int oid) {
   DebugPrint("K %d\n", oid);
@@ -321,6 +361,17 @@ void EventLookupOrphanPlanet(int oid) {
 void EventPrintSolar(int sid) {
   DebugPrint("H %d\n", sid);
   // TODO: Student Implementation
+  solar_t* solarPrinted=NULL;
+  for (int i=0;i<galaxyPtr;i++) {
+    solarPrinted = SL_Search(&Galaxies[i],sid);
+    if (solarPrinted!=NULL) break;
+  }
+  // ama de to vrei
+  if (solarPrinted ==NULL) return;
+  printf("H %d\n",sid);
+  printf("Planets = \n");
+  PlanetPrint(solarPrinted->planets);
+  printf("DONE\n");
 }
 void EventPrintOrphans(int gid) {
   DebugPrint("I %d\n", gid);
