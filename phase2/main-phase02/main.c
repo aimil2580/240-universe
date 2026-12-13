@@ -177,8 +177,6 @@ planet_t* PlanetInsert(solar_t* head ,planet_t* toAdd) {
 
   return head->planets;
 };
-
-
 void PlanetPrint(planet_t* head) {
   if (head==NULL) return;
   if (head->pid == -1) return;
@@ -186,7 +184,6 @@ void PlanetPrint(planet_t* head) {
   printf("%d : %d\n",head->pid,head->distance); //visit?
   PlanetPrint(head->rc);
 };
-
 planet_t* PlanetFind(planet_t* head,planet_t* psent, int pid) {
   if (head == psent || head == NULL) return NULL;
   if (head->pid == pid) return head;
@@ -194,7 +191,6 @@ planet_t* PlanetFind(planet_t* head,planet_t* psent, int pid) {
   if (isLeft!=NULL) return isLeft;
   return PlanetFind(head->rc,psent,pid);
 };
-
 planet_t* PlanetRemove(solar_t* head,planet_t* toBeRemoved) {
   planet_t* planetHead = head->planets;
   planet_t* psent = head->psentinel;
@@ -225,6 +221,124 @@ planet_t* PlanetRemove(solar_t* head,planet_t* toBeRemoved) {
   return planetHead;
 };
 
+
+struct Qnode {
+  planet_t* data;
+  struct Qnode* next;
+};
+typedef struct Qnode Qnode;
+typedef struct {
+  Qnode* front;
+  Qnode* back;
+} Queue;
+Queue* makeEmptyQueue() {
+  Queue* new = (Queue*) malloc(sizeof(Queue));
+  new->front=new->back=NULL;
+  return new;
+}
+int isEmptyQ(Queue* queue) {
+  return queue->front==NULL;
+}
+void Enqueue(Queue* queue , planet_t* toQ) {
+  Qnode* toAddQ =  (Qnode*) malloc(sizeof(Qnode));
+  toAddQ->data=toQ;
+  toAddQ->next=NULL;
+  if (isEmptyQ(queue)) {
+    queue->front=queue->back = toAddQ;
+  } else {
+    queue->back->next=toAddQ;
+    queue->back=toAddQ;
+  }
+}
+planet_t* Deqeueu(Queue* queue) {
+  if (isEmptyQ(queue)) return NULL;
+  Qnode* toBeFree=queue->front;
+  planet_t* temp = toBeFree->data;
+  queue->front=queue->front->next;
+  if (queue->front == NULL) {
+    queue->back=NULL;
+  }
+  free(toBeFree);
+  return temp;
+}
+planet_t* OrphanInsert(planet_t* head,planet_t* toBeAdded) {
+  if (head==NULL) return toBeAdded;
+
+  Queue* q = makeEmptyQueue();
+  Enqueue(q,head);
+  while (!isEmptyQ(q)) {
+    planet_t* curr = Deqeueu(q);
+    if (curr->lc ==NULL) {
+      curr->lc = toBeAdded;
+      break;
+    }else{
+      Enqueue(q,curr->lc);
+  }
+    if (curr->rc ==NULL) {
+      curr->rc=toBeAdded;
+      break;
+    } else {
+      Enqueue(q,curr->rc);
+    }
+  }
+    // frees
+  while (!isEmptyQ(q)) Deqeueu(q);
+  free(q);
+  return head;
+};
+void OrphanPrint(planet_t* head) {
+  if (head==NULL) return;
+  OrphanPrint(head->lc);
+  printf("%d : %d\n",head->pid,head->distance); //visit?
+  OrphanPrint(head->rc);
+};
+planet_t* OrphanFind(planet_t* head, int oid) {
+  if (head==NULL) return NULL;
+  if (oid == head->pid) return head;
+  planet_t* lc = OrphanFind(head->lc,oid);
+  if (lc!=NULL) return lc;
+  return OrphanFind(head->rc,oid);
+};
+planet_t* OrphanRemove(planet_t* head,planet_t* toBeRemoved) {
+  //ετσω πως το find δεν εχει βγαλει NULL;
+  planet_t* lastPlanet=NULL;
+  planet_t* lastPlanetPar=NULL;
+  Queue* q= makeEmptyQueue();
+  Enqueue(q,head);
+
+  while (!isEmptyQ(q)) {
+    planet_t* curr= Deqeueu(q);
+    lastPlanet =curr;
+
+    if (curr->lc !=NULL) {
+      lastPlanetPar=curr;
+      Enqueue(q,curr->lc);
+    }
+    if (curr->rc !=NULL) {
+      lastPlanetPar=curr;
+      Enqueue(q,curr->rc);
+    }
+  }
+  free(q);
+
+  if (head == lastPlanet) {
+    free(head);
+    return NULL;
+  }
+
+  toBeRemoved->pid=lastPlanet->pid;
+
+  if (lastPlanetPar->lc == lastPlanet) {
+    lastPlanetPar->lc =NULL;
+  } else {
+    lastPlanetPar->rc = NULL;
+  }
+  lastPlanet->pid = -1;
+  lastPlanet->parent =NULL;
+  free(lastPlanet);
+
+  return head;
+};
 
 
 void EventBigBang(void);
@@ -320,10 +434,40 @@ void EventPlanetCreation(int pid, int distance, int sid) {
 
   printf("DONE\n");
 }
+
+planet_t* freeTree(planet_t* head, planet_t* aboveDistTree,int dist) {
+  if (head == NULL || head->pid==-1) return NULL;
+  aboveDistTree = freeTree(head->lc,aboveDistTree,dist);
+  aboveDistTree = freeTree(head->rc,aboveDistTree,dist);
+
+  if (head->distance>dist) {
+    head->distance=0;
+    head->lc = head->rc = head->parent = NULL;
+    aboveDistTree = OrphanInsert(aboveDistTree,head);
+  } else {
+    free(head);
+  }
+  return aboveDistTree;
+};
+
+
 void EventStarDeath(int sid, int distance) {
   DebugPrint("D %d %d\n", sid, distance);
   // TODO: Student Implementation
+  solar_t* solarToBeGone=NULL;
+  for (int i=0;i<galaxyPtr;i++) {
+    solarToBeGone = SL_Search(&Galaxies[i],sid);
+    if (solarToBeGone!=NULL) break;
+  }
+  // ama de to vrei
+  if (solarToBeGone ==NULL) return;
+
+  planet_t* plantesSurviors=NULL;
+  planet_t* head = solarToBeGone->planets;
+  planet_t* ptr = head;
 }
+
+
 void EventPlanetOrphanCrash(int oid, int pid) {
   DebugPrint("O %d %d\n", oid, pid);
   // TODO: Student Implementation
