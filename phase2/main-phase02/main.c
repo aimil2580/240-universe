@@ -138,7 +138,6 @@ void SL_Insert(galaxy_t* galaxy,int sid) {
     galaxy->ssentinel->next = newStar;
   }
 }
-
 planet_t* PlanetInsert(solar_t* head ,planet_t* toAdd) {
   if (toAdd==NULL || head == NULL) return NULL;
 
@@ -192,18 +191,19 @@ planet_t* PlanetFind(planet_t* head,planet_t* psent, int pid) {
   return PlanetFind(head->rc,psent,pid);
 };
 planet_t* PlanetRemove(solar_t* head,planet_t* toBeRemoved) {
+  if (head == NULL || toBeRemoved == NULL || toBeRemoved == head->psentinel) return head->planets;
   planet_t* planetHead = head->planets;
   planet_t* psent = head->psentinel;
 
   planet_t* succ = toBeRemoved;
-  if (toBeRemoved->lc != head->psentinel && toBeRemoved->rc!= head->psentinel) {
-    planet_t* succ = toBeRemoved->rc;
+  if (toBeRemoved->lc != psent && toBeRemoved->rc!=psent) {
+    succ = toBeRemoved->rc;
     while (succ->lc != psent) succ=succ->lc;
     toBeRemoved->pid=succ->pid;
     toBeRemoved->distance = succ->distance;
   }
 
-  planet_t* child = succ->rc;
+  planet_t* child = (succ->lc != psent) ? succ->lc : succ->rc;
 
   if (child != psent) {
     child->parent = succ->parent;
@@ -216,11 +216,25 @@ planet_t* PlanetRemove(solar_t* head,planet_t* toBeRemoved) {
   } else {
     succ->parent->rc = child;
   }
-
-  free(succ);
-  return planetHead;
+  if (succ !=psent) free(succ);
+  return head->planets;
 };
 
+void SplitBst(planet_t* head, int dist, planet_t** belowDistTree, planet_t** aboveDistTree) {
+  if (head == NULL || head ->pid==-1) {
+    *belowDistTree =NULL;
+    *aboveDistTree =NULL;
+    return;
+  };
+
+  if (head->distance>dist) {
+    *aboveDistTree= head;
+    SplitBst(head->lc,dist,belowDistTree,&(*aboveDistTree)->lc);
+  } else {
+    *belowDistTree=head;
+    SplitBst(head->rc,dist,&(*belowDistTree)->rc,aboveDistTree);
+  }
+}
 
 struct Qnode {
   planet_t* data;
@@ -293,7 +307,7 @@ void OrphanPrint(planet_t* head, int forEventI) {
   if (forEventI == 1)
     printf(" %d, ", head->pid);
   else
-    printf(" %d : %d ", head->pid, head->distance);
+    printf(" %d : %d\n", head->pid, head->distance);
   OrphanPrint(head->rc,forEventI);
 };
 planet_t* OrphanFind(planet_t* head, int oid) {
@@ -345,7 +359,7 @@ planet_t* OrphanRemove(planet_t* head,planet_t* toBeRemoved) {
 };
 
 planet_t* freeTree(planet_t* head, planet_t* aboveDistTree,int dist) {
-  if (head == NULL || head->pid==-1) return NULL;
+  if (head == NULL || head->pid==-1) return aboveDistTree;
   aboveDistTree = freeTree(head->lc,aboveDistTree,dist);
   aboveDistTree = freeTree(head->rc,aboveDistTree,dist);
 
@@ -364,6 +378,8 @@ void freeTreeForEventE(planet_t* head) {
    freeTreeForEventE(head->rc);
 
   //metadiatetagmeni gia na mh zvisies ton parent kai dialithi
+  head->distance = head->pid =-1;
+  head->lc=head->rc=head->parent = NULL;
   free(head);
 }
 
@@ -472,10 +488,9 @@ void EventStarDeath(int sid, int distance) {
   // ama de to vrei
   if (solarToBeGone ==NULL) return;
 
-  planet_t* head = solarToBeGone->planets;
-  planet_t* plantesSurviors= NULL;
-  plantesSurviors = freeTree(head,plantesSurviors,distance);
-  Galaxies[i].orphans= plantesSurviors;
+  Galaxies[i].orphans= freeTree(solarToBeGone->planets,Galaxies[i].orphans,distance);;
+  free(solarToBeGone->psentinel);
+  SL_Remove(&Galaxies[i],sid);
 
   printf("D %d %d\n",sid,distance);
   printf("Solars =");
@@ -483,9 +498,9 @@ void EventStarDeath(int sid, int distance) {
     if (p->next != Galaxies[i].ssentinel) printf(" %d, ",p->sid);
     else printf(" %d\n",p->sid);
   }
-  SL_Remove(&Galaxies[i],sid);
   printf("Orphans =\n");
-
+  OrphanPrint(Galaxies[i].orphans,0);
+  printf("\nDONE\n");
 }
 void EventPlanetOrphanCrash(int oid, int pid) {
   DebugPrint("O %d %d\n", oid, pid);
@@ -496,8 +511,8 @@ void EventPlanetOrphanCrash(int oid, int pid) {
   planet_t* toBeCrashedFromPl=NULL;
   for (;i<galaxyPtr;i++) {
     for (fromSol = Galaxies[i].solars;fromSol !=NULL && fromSol != Galaxies[i].ssentinel;fromSol=fromSol->next) {
-      if (toBeCrashedFromPl==NULL)toBeCrashedFromPl = PlanetFind(fromSol->planets,fromSol->psentinel,pid);
-      else break;
+      toBeCrashedFromPl = PlanetFind(fromSol->planets,fromSol->psentinel,pid);
+      if (toBeCrashedFromPl!=NULL) break;
     }
     if (toBeCrashedFromPl != NULL) break;
   }
@@ -616,12 +631,19 @@ void EventEndOfWorld(void) {
   DebugPrint("E\n");
   // TODO: Student Implementation
   for (int i=0;i<galaxyPtr;i++) {
-    solar_t* ptr = NULL;
-    for (ptr = Galaxies[i].solars;ptr !=NULL && ptr != Galaxies[i].ssentinel;ptr = ptr->next) {
+    solar_t* ptr = Galaxies[i].solars;
+    while (ptr != NULL && ptr != Galaxies[i].ssentinel) {
+      solar_t* nextSolar = ptr->next;
+
       freeTreeForEventE(ptr->planets);
       free(ptr->psentinel);
+      free(ptr);
+
+      ptr = nextSolar;
     }
     free(ptr);
+    Galaxies[i].ssentinel =NULL;
+    Galaxies[i].solars = NULL;
 
     freeTreeForEventE(Galaxies[i].orphans);
     Galaxies[i].orphans = NULL;
@@ -633,6 +655,22 @@ void EventEndOfWorld(void) {
 void EventBinaryStarCreation(int sid1, int distance, int sid2, int sid3) {
   DebugPrint("C %d %d %d %d\n", sid1, distance, sid2, sid3);
   // TODO: Student Implementation (Bonus 1)
+  int i=0;
+  solar_t* s1=NULL;
+  for (;i<galaxyPtr;i++) {
+    if (s1==NULL) s1=SL_Search(&Galaxies[i],sid1);
+    if (s1 !=NULL) break;
+  }
+
+  if (s1==NULL) return;
+  SL_Insert(&Galaxies[i],sid2);
+  solar_t* s2 = SL_Search(&Galaxies[i],sid2);
+
+  SL_Insert(&Galaxies[i],sid3);
+  solar_t* s3 = SL_Search(&Galaxies[i],sid3);
+
+  SplitBst()
+
 }
 
 /*** Parsing Utilities ***/
